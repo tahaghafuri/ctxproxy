@@ -6,7 +6,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /ctxproxy ./cmd/ctxproxy
 
 # Runtime stage
-FROM alpine:3.20
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates
 COPY --from=builder /ctxproxy /usr/local/bin/ctxproxy
 EXPOSE 8080
