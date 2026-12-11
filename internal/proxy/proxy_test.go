@@ -134,3 +134,43 @@ func TestMaxBodyBytesLimit(t *testing.T) {
 		t.Fatalf("expected 413, got %d", rec.Code)
 	}
 }
+
+func BenchmarkProxy_ServeHTTP_Anthropic(b *testing.B) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"msg_1","type":"message"}`))
+	}))
+	defer upstream.Close()
+
+	cfg := config.LoadFromEnv()
+	cfg.AnthropicUpstream = upstream.URL
+	st := store.NewSessionStore(time.Hour, 100)
+	defer st.Close()
+	srv, err := NewServer(cfg, st)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	dup := strings.Repeat("package main\nfunc ok() {}\n", 40)
+	body, _ := json.Marshal(map[string]any{
+		"model": "claude-sonnet-4-20250514",
+		"messages": []any{
+			map[string]any{"role": "user", "content": dup},
+			map[string]any{"role": "assistant", "content": "ok"},
+			map[string]any{"role": "user", "content": dup},
+		},
+	})
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/v1/messages", bytes.NewReader(body))
+		req.Header.Set("x-api-key", "sk-ant-bench")
+		req.Header.Set("X-Session-ID", "bench-http")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			b.Fatalf("status %d", rec.Code)
+		}
+	}
+}
