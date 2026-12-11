@@ -289,10 +289,7 @@ func (o *Optimizer) optimizeTextWithSession(text string, isTool, isOld, inCached
 	// Dead-weight tool output trimming for older turns (preserve errors).
 	if isTool && isOld && est >= o.cfg.MinTrimTokens && !looksLikeError(text) {
 		res.TrimmedBlocks++
-		preview := text
-		if len(preview) > 120 {
-			preview = preview[:120]
-		}
+		preview := truncateRunes(text, 120)
 		out := fmt.Sprintf("%s\n... [ctxproxy: earlier tool output trimmed (~%d tokens saved)]", preview, est-30)
 		if st != nil && sessionID != "" {
 			st.SetStickyTransform(sessionID, h, out)
@@ -309,6 +306,20 @@ func (o *Optimizer) optimizeTextWithSession(text string, isTool, isOld, inCached
 func shortHash(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:4])
+}
+
+func truncateRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	count := 0
+	for i := range s {
+		if count == maxRunes {
+			return s[:i]
+		}
+		count++
+	}
+	return s
 }
 
 func looksLikeError(s string) bool {

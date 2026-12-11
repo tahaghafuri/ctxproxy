@@ -47,6 +47,8 @@ type SessionStore struct {
 	sumMs    float64
 	ttl      time.Duration
 	maxSess  int
+	stopCh   chan struct{}
+	stopOnce sync.Once
 }
 
 // NewSessionStore creates an initialized thread-safe SessionStore.
@@ -61,16 +63,29 @@ func NewSessionStore(ttl time.Duration, maxSessions int) *SessionStore {
 		sessions: make(map[string]*SessionState),
 		ttl:      ttl,
 		maxSess:  maxSessions,
+		stopCh:   make(chan struct{}),
 	}
 	go s.reaper()
 	return s
 }
 
+// Close stops the background session reaper goroutine.
+func (s *SessionStore) Close() {
+	s.stopOnce.Do(func() {
+		close(s.stopCh)
+	})
+}
+
 func (s *SessionStore) reaper() {
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
-	for range ticker.C {
-		s.prune()
+	for {
+		select {
+		case <-ticker.C:
+			s.prune()
+		case <-s.stopCh:
+			return
+		}
 	}
 }
 

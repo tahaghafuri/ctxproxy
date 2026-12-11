@@ -36,10 +36,19 @@ func NewServer(cfg config.Config, st *store.SessionStore) (*Server, error) {
 		return nil, err
 	}
 	return &Server{
-		cfg:       cfg,
-		opt:       optimizer.New(cfg),
-		store:     st,
-		client:    &http.Client{Timeout: 0}, // no timeout for long SSE streams
+		cfg:   cfg,
+		opt:   optimizer.New(cfg),
+		store: st,
+		client: &http.Client{
+			Timeout: 0, // no overall timeout for long SSE streams
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				MaxIdleConns:          100,
+				IdleConnTimeout:       90 * time.Second,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ResponseHeaderTimeout: 60 * time.Second,
+			},
+		},
 		anthropic: antURL,
 		openai:    oaiURL,
 	}, nil
@@ -59,8 +68,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	provider, upstream := s.resolveUpstream(r)
+	if s.cfg.MaxBodyBytes > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxBodyBytes)
+	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
+		if strings.Contains(err.Error(), "http: request body too large") {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "failed to read request body", http.StatusBadRequest)
 		return
 	}

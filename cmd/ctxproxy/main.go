@@ -17,6 +17,7 @@ import (
 func main() {
 	cfg := config.LoadFromEnv()
 	st := store.NewSessionStore(cfg.SessionTTL, cfg.MaxSessions)
+	defer st.Close()
 
 	srv, err := proxy.NewServer(cfg, st)
 	if err != nil {
